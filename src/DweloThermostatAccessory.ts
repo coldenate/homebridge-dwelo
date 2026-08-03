@@ -318,7 +318,7 @@ export class DweloThermostatAccessory implements AccessoryPlugin {
     }
 
     if (mode === 'auto') {
-      await this.setAutoSetpointsF(temperatureF);
+      // Range-capable controllers also send the range midpoint; the explicit thresholds are authoritative.
       return;
     }
 
@@ -388,12 +388,6 @@ export class DweloThermostatAccessory implements AccessoryPlugin {
   private async setCoolSetpointF(temperatureF: number) {
     const clampedTemperatureF = clampThermostatSetpointF('cool', temperatureF, this.metadata);
     await this.dweloAPI.setThermostatCoolSetpointF(clampedTemperatureF, this.thermostatID);
-  }
-
-  private async setAutoSetpointsF(heatSetpointF: number) {
-    const setpoints = thermostatAutoSetpointsF(heatSetpointF, this.metadata);
-    await this.dweloAPI.setThermostatHeatSetpointF(setpoints.heatSetpointF, this.thermostatID);
-    await this.dweloAPI.setThermostatCoolSetpointF(setpoints.coolSetpointF, this.thermostatID);
   }
 
   private temperatureCFromSensorMap(sensors: Map<string, string>, aliases: string[], fallback: number, props?: SetpointProps) {

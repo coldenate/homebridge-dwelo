@@ -63,7 +63,7 @@ export class DweloSwitchAccessory implements AccessoryPlugin {
   }
 
   private isOn(sensors: Awaited<ReturnType<DweloAPI['sensors']>>) {
-    const sensor = sensors.find(sensor => ['switch', 'state'].includes(sensor.sensorType.toLowerCase()));
+    const sensor = sensors.find(sensor => ['light', 'switch', 'state'].includes(sensor.sensorType.toLowerCase()));
     return sensor ? sensor.value === 'on' : undefined;
   }
 }

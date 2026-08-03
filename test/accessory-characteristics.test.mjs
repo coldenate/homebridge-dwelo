@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { Characteristic, Service } from '@homebridge/hap-nodejs';
+
+import { DweloSwitchAccessory } from '../dist/DweloSwitchAccessory.js';
+import { DweloThermostatAccessory, fToC } from '../dist/DweloThermostatAccessory.js';
+
+const log = Object.assign(() => {}, {
+  debug() {},
+  error() {},
+  info() {},
+  log() {},
+  success() {},
+  warn() {},
+});
+
+const sensor = (sensorType, value) => ({
+  deviceId: 1,
+  gatewayId: 1,
+  sensorType,
+  timeIssued: '',
+  uid: 1,
+  value,
+});
+
+const api = { hap: { Characteristic, Service } };
+
+test('reads Dwelo light sensors as switch state', async () => {
+  const sensorState = {
+    onUpdate() {},
+    async readSensors() {
+      return [sensor('light', 'on')];
+    },
+  };
+  const accessory = new DweloSwitchAccessory(
+    log,
+    api,
+    { toggleSwitch: async () => {} },
+    sensorState,
+    'Living Room',
+    1,
+  );
+
+  const value = await accessory.getServices()[0]
+    .getCharacteristic(Characteristic.On)
+    .handleGetRequest();
+
+  assert.equal(value, true);
+});
+
+const thermostatAccessory = mode => {
+  const writes = [];
+  const sensorState = {
+    onUpdate() {},
+    async readSensors() {
+      return [
+        sensor('mode', mode),
+        sensor('setToHeat', '69'),
+        sensor('setToCool', '74'),
+        sensor('temperature', '74'),
+      ];
+    },
+  };
+  const accessory = new DweloThermostatAccessory(
+    log,
+    api,
+    {
+      setThermostatMode: async (...args) => writes.push(['mode', ...args]),
+      setThermostatHeatSetpointF: async (...args) => writes.push(['heat', ...args]),
+      setThermostatCoolSetpointF: async (...args) => writes.push(['cool', ...args]),
+    },
+    sensorState,
+    'Thermostat',
+    1,
+    {
+      heat_setpoint_low: 35,
+      heat_setpoint_high: 95,
+      cool_setpoint_low: 50,
+      cool_setpoint_high: 95,
+      min_setpoint_differential: 5,
+    },
+    {
+      displayUnits: 'fahrenheit',
+      exposeHumidity: false,
+      exposeBattery: false,
+      logSensorInventory: false,
+    },
+  );
+  return { service: accessory.getServices()[0], writes };
+};
+
+test('keeps explicit auto thresholds when Home Assistant also sends their midpoint', async () => {
+  const { service, writes } = thermostatAccessory('auto');
+
+  await service.getCharacteristic(Characteristic.TargetHeatingCoolingState)
+    .handleSetRequest(Characteristic.TargetHeatingCoolingState.AUTO);
+  await service.getCharacteristic(Characteristic.HeatingThresholdTemperature)
+    .handleSetRequest(fToC(65));
+  await service.getCharacteristic(Characteristic.CoolingThresholdTemperature)
+    .handleSetRequest(fToC(73));
+  await service.getCharacteristic(Characteristic.TargetTemperature)
+    .handleSetRequest(fToC(69));
+
+  assert.deepEqual(writes, [
+    ['mode', 'auto', 1],
+    ['heat', 65, 1],
+    ['cool', 73, 1],
+  ]);
+});
+
+test('uses target temperature in heat and cool modes', async () => {
+  const heat = thermostatAccessory('heat');
+  const cool = thermostatAccessory('cool');
+
+  await heat.service.getCharacteristic(Characteristic.TargetTemperature)
+    .handleSetRequest(fToC(65));
+  await cool.service.getCharacteristic(Characteristic.TargetTemperature)
+    .handleSetRequest(fToC(73));
+
+  assert.deepEqual(heat.writes, [['heat', 65, 1]]);
+  assert.deepEqual(cool.writes, [['cool', 73, 1]]);
+});
