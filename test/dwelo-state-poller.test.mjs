@@ -154,6 +154,41 @@ test('partial snapshots retain previously known sensor fields', async () => {
   assert.deepEqual(await state.readSensors(), [sensor('temperature', '72'), sensor('state', 'cooling')]);
 });
 
+test('retains only the latest pending sensor value until Dwelo confirms it', async () => {
+  const state = new DweloDeviceState(1, reader([]), 120000);
+  state.updateSensors([sensor('setToCool', '75')]);
+
+  state.setPendingSensorValue(['ThermostatCoolSetPoint', 'setToCool'], '74');
+  state.setPendingSensorValue(['ThermostatCoolSetPoint', 'setToCool'], '73');
+  state.updateSensors([sensor('setToCool', '74')]);
+  assert.equal((await state.readSensors())[0].value, '73');
+
+  state.updateSensors([sensor('setToCool', '73.0')]);
+  state.updateSensors([sensor('setToCool', '75')]);
+  assert.equal((await state.readSensors())[0].value, '75');
+});
+
+test('treats case-equivalent mode values as confirmation', async () => {
+  const state = new DweloDeviceState(1, reader([]), 120000);
+  state.updateSensors([sensor('mode', 'cool')]);
+
+  state.setPendingSensorValue(['ThermostatMode', 'mode'], 'auto');
+  state.updateSensors([sensor('mode', 'Auto')]);
+  state.updateSensors([sensor('mode', 'cool')]);
+
+  assert.equal((await state.readSensors())[0].value, 'cool');
+});
+
+test('accepts Dwelo state when a pending sensor value expires', async () => {
+  const state = new DweloDeviceState(1, reader([]), -1);
+  state.updateSensors([sensor('setToCool', '75')]);
+
+  state.setPendingSensorValue(['ThermostatCoolSetPoint', 'setToCool'], '73');
+  state.updateSensors([sensor('setToCool', '75')]);
+
+  assert.equal((await state.readSensors())[0].value, '75');
+});
+
 test('resolves push update configuration with backwards-compatible lock poll alias', () => {
   assert.equal(resolveStatePollMs({ statePollMs: 30000, lockPollMs: 60000 }), 30000);
   assert.equal(resolveStatePollMs({ lockPollMs: 45000 }), 45000);

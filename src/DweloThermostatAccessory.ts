@@ -292,7 +292,9 @@ export class DweloThermostatAccessory implements AccessoryPlugin {
   }
 
   private async setTargetHeatingCoolingState(value: CharacteristicValue) {
-    await this.dweloAPI.setThermostatMode(this.homeKitToMode(value), this.thermostatID);
+    const mode = this.homeKitToMode(value);
+    await this.dweloAPI.setThermostatMode(mode, this.thermostatID);
+    this.sensorState.setPendingSensorValue(SENSOR_ALIASES.mode, mode);
   }
 
   private async getCurrentTemperature() {
@@ -383,11 +385,13 @@ export class DweloThermostatAccessory implements AccessoryPlugin {
   private async setHeatSetpointF(temperatureF: number) {
     const clampedTemperatureF = clampThermostatSetpointF('heat', temperatureF, this.metadata);
     await this.dweloAPI.setThermostatHeatSetpointF(clampedTemperatureF, this.thermostatID);
+    this.sensorState.setPendingSensorValue(SENSOR_ALIASES.heatSetpoint, String(clampedTemperatureF));
   }
 
   private async setCoolSetpointF(temperatureF: number) {
     const clampedTemperatureF = clampThermostatSetpointF('cool', temperatureF, this.metadata);
     await this.dweloAPI.setThermostatCoolSetpointF(clampedTemperatureF, this.thermostatID);
+    this.sensorState.setPendingSensorValue(SENSOR_ALIASES.coolSetpoint, String(clampedTemperatureF));
   }
 
   private temperatureCFromSensorMap(sensors: Map<string, string>, aliases: string[], fallback: number, props?: SetpointProps) {

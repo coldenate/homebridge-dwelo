@@ -21,6 +21,21 @@ interface PollConfig {
 
 type SensorListener = (sensors: Sensor[]) => void;
 
+interface PendingSensorValue {
+  expiresAt: number;
+  value: string;
+}
+
+function sensorValuesEqual(first: string, second: string): boolean {
+  const firstValue = first.trim();
+  const secondValue = second.trim();
+  const firstNumber = firstValue === '' ? NaN : Number(firstValue);
+  const secondNumber = secondValue === '' ? NaN : Number(secondValue);
+  return Number.isFinite(firstNumber) && Number.isFinite(secondNumber)
+    ? firstNumber === secondNumber
+    : firstValue.toLowerCase() === secondValue.toLowerCase();
+}
+
 export function shouldEnablePushUpdates(config: PollConfig): boolean {
   return config.enablePushUpdates !== false;
 }
@@ -59,6 +74,7 @@ export class DweloDeviceState {
   private updatedAt = 0;
   private pendingRead?: Promise<Sensor[]>;
   private readonly listeners = new Set<SensorListener>();
+  private readonly pendingSensorValues = new Map<string, PendingSensorValue>();
 
   constructor(
     private readonly deviceId: number,
@@ -73,13 +89,43 @@ export class DweloDeviceState {
 
   updateSensors(sensors: Sensor[]): void {
     const merged = new Map(this.sensors?.map(sensor => [sensor.sensorType.toLowerCase(), sensor]));
+    const now = Date.now();
     for (const sensor of sensors) {
-      merged.set(sensor.sensorType.toLowerCase(), sensor);
+      const sensorType = sensor.sensorType.toLowerCase();
+      const pending = this.pendingSensorValues.get(sensorType);
+      if (pending) {
+        if (sensorValuesEqual(sensor.value, pending.value) || now >= pending.expiresAt) {
+          this.pendingSensorValues.delete(sensorType);
+        } else {
+          continue;
+        }
+      }
+      merged.set(sensorType, sensor);
     }
     this.sensors = [...merged.values()];
     this.updatedAt = Date.now();
+    this.notifyListeners();
+  }
+
+  setPendingSensorValue(sensorTypes: string[], value: string): void {
+    const aliases = new Set(sensorTypes.map(sensorType => sensorType.toLowerCase()));
+    const sensor = this.sensors?.find(sensor => aliases.has(sensor.sensorType.toLowerCase()));
+    if (!sensor) {
+      return;
+    }
+
+    const sensorType = sensor.sensorType.toLowerCase();
+    this.pendingSensorValues.set(sensorType, { value, expiresAt: Date.now() + this.cacheTtlMs });
+    this.sensors = this.sensors!.map(current => current.sensorType.toLowerCase() === sensorType
+      ? { ...current, value }
+      : current);
+    this.updatedAt = Date.now();
+    this.notifyListeners();
+  }
+
+  private notifyListeners(): void {
     for (const listener of this.listeners) {
-      listener(this.sensors);
+      listener(this.sensors!);
     }
   }
 

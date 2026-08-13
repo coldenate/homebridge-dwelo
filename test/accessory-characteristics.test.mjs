@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { Characteristic, Service } from '@homebridge/hap-nodejs';
 
+import { DweloDeviceState } from '../dist/DweloStatePoller.js';
 import { DweloSwitchAccessory } from '../dist/DweloSwitchAccessory.js';
 import { DweloThermostatAccessory, fToC } from '../dist/DweloThermostatAccessory.js';
 
@@ -49,26 +50,27 @@ test('reads Dwelo light sensors as switch state', async () => {
   assert.equal(value, true);
 });
 
-const thermostatAccessory = mode => {
+const thermostatAccessory = (mode, failCool = false) => {
   const writes = [];
-  const sensorState = {
-    onUpdate() {},
-    async readSensors() {
-      return [
-        sensor('mode', mode),
-        sensor('setToHeat', '69'),
-        sensor('setToCool', '74'),
-        sensor('temperature', '74'),
-      ];
-    },
-  };
+  const sensorState = new DweloDeviceState(1, { async sensors() { return []; } }, 120000);
+  sensorState.updateSensors([
+    sensor('mode', mode),
+    sensor('setToHeat', '69'),
+    sensor('setToCool', '74'),
+    sensor('temperature', '74'),
+  ]);
   const accessory = new DweloThermostatAccessory(
     log,
     api,
     {
       setThermostatMode: async (...args) => writes.push(['mode', ...args]),
       setThermostatHeatSetpointF: async (...args) => writes.push(['heat', ...args]),
-      setThermostatCoolSetpointF: async (...args) => writes.push(['cool', ...args]),
+      setThermostatCoolSetpointF: async (...args) => {
+        writes.push(['cool', ...args]);
+        if (failCool) {
+          throw new Error('Dwelo unavailable');
+        }
+      },
     },
     sensorState,
     'Thermostat',
@@ -87,7 +89,7 @@ const thermostatAccessory = mode => {
       logSensorInventory: false,
     },
   );
-  return { service: accessory.getServices()[0], writes };
+  return { sensorState, service: accessory.getServices()[0], writes };
 };
 
 test('keeps explicit auto thresholds when Home Assistant also sends their midpoint', async () => {
@@ -120,4 +122,39 @@ test('uses target temperature in heat and cool modes', async () => {
 
   assert.deepEqual(heat.writes, [['heat', 65, 1]]);
   assert.deepEqual(cool.writes, [['cool', 73, 1]]);
+});
+
+test('keeps a successful thermostat write while Dwelo reports the stale target', async () => {
+  const { sensorState, service } = thermostatAccessory('cool');
+  const target = service.getCharacteristic(Characteristic.TargetTemperature);
+
+  await target.handleSetRequest(fToC(73));
+  assert.equal(Math.round((await target.handleGetRequest()) * 9 / 5 + 32), 73);
+
+  sensorState.updateSensors([sensor('setToCool', '74')]);
+  assert.equal(Math.round((await target.handleGetRequest()) * 9 / 5 + 32), 73);
+
+  sensorState.updateSensors([sensor('setToCool', '73.0')]);
+  sensorState.updateSensors([sensor('setToCool', '75')]);
+  assert.equal(Math.round((await target.handleGetRequest()) * 9 / 5 + 32), 75);
+});
+
+test('updates cached mode before Home Assistant sends the auto midpoint', async () => {
+  const { service, writes } = thermostatAccessory('cool');
+
+  await service.getCharacteristic(Characteristic.TargetHeatingCoolingState)
+    .handleSetRequest(Characteristic.TargetHeatingCoolingState.AUTO);
+  await service.getCharacteristic(Characteristic.TargetTemperature)
+    .handleSetRequest(fToC(69));
+
+  assert.deepEqual(writes, [['mode', 'auto', 1]]);
+});
+
+test('does not update the cached target when the Dwelo write fails', async () => {
+  const { service } = thermostatAccessory('cool', true);
+  const target = service.getCharacteristic(Characteristic.TargetTemperature);
+
+  await assert.rejects(() => target.handleSetRequest(fToC(73)));
+
+  assert.equal(Math.round((await target.handleGetRequest()) * 9 / 5 + 32), 74);
 });
