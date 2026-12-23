@@ -188,10 +188,12 @@ export function thermostatOperatingStateFromSensors(sensors: Map<string, string>
   }
   switch (normalizeText(state)) {
   case 'heat':
+  case 'heat2':
   case 'pendingheat':
   case 'heating':
     return 'heat';
   case 'cool':
+  case 'cool2':
   case 'pendingcool':
   case 'cooling':
     return 'cool';

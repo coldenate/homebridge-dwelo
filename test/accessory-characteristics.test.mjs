@@ -158,3 +158,22 @@ test('does not update the cached target when the Dwelo write fails', async () =>
 
   assert.equal(Math.round((await target.handleGetRequest()) * 9 / 5 + 32), 74);
 });
+
+for (const [mode, active] of [['cool', 'COOL'], ['heat', 'HEAT']]) {
+  for (const field of ['state', 'ThermostatOperatingState']) {
+    test(`reports ${mode}2 through ${field} on HomeKit pushes and reads without changing the target`, async () => {
+      const { sensorState, service, writes } = thermostatAccessory(mode);
+      const current = service.getCharacteristic(Characteristic.CurrentHeatingCoolingState);
+      const target = service.getCharacteristic(Characteristic.TargetHeatingCoolingState);
+      const values = Characteristic.CurrentHeatingCoolingState;
+      for (const code of ['idle', mode, mode + '2', mode + '2', 'idle', ' ' + mode.toUpperCase() + ' 2 ', 'idle']) {
+        sensorState.updateSensors([sensor('mode', mode), sensor(field, code)]);
+        const expected = code === 'idle' ? values.OFF : values[active];
+        assert.equal(current.value, expected, 'push ' + code);
+        assert.equal(await current.handleGetRequest(), expected, 'read ' + code);
+        assert.equal(target.value, Characteristic.TargetHeatingCoolingState[active]);
+      }
+      assert.deepEqual(writes, []);
+    });
+  }
+}

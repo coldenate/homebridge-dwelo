@@ -189,6 +189,8 @@ Community doors are opt-in because Dwelo provides an open command but no discove
 
 This plugin also supports Dwelo thermostats discovered from your configured gateway:
 
+HomeKit reports second-stage calls (`heat2` and `cool2`) as active heating and cooling. The stage only affects current activity. It leaves the selected mode and target temperature unchanged.
+
 - `thermostatDisplayUnits` (`"celsius"` or `"fahrenheit"`): HomeKit display unit for thermostats. Default is `"celsius"`.
 - `exposeThermostatHumidity` (boolean): Expose thermostat humidity as a HomeKit humidity sensor. Default is `true`.
 - `exposeThermostatBattery` (boolean): Expose thermostat battery state as a HomeKit battery service. Default is `true`.

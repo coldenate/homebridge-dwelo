@@ -79,3 +79,14 @@ test('maps Dwelo thermostat operating state sensors to semantic current state', 
   assert.equal(thermostatOperatingStateFromSensors(new Map([['state', 'idle']])), 'off');
   assert.equal(thermostatOperatingStateFromSensors(new Map()), undefined);
 });
+
+test('recognizes exact secondary stages and preserves the existing unknown-state fallback', () => {
+  for (const mode of ['heat', 'cool']) {
+    for (const code of [mode, mode + 'ing', mode + '2', mode.toUpperCase() + ' 2', 'pending ' + mode]) {
+      assert.equal(thermostatOperatingStateFromSensors(new Map([['state', code]])), mode);
+    }
+  }
+  for (const code of ['idle', 'off', 'fan only', 'cool20', 'heat2fault', 'preheat2', 'unknown']) {
+    assert.equal(thermostatOperatingStateFromSensors(new Map([['state', code]])), 'off');
+  }
+});
